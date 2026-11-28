@@ -11,6 +11,7 @@ from playwright.async_api import async_playwright
 DEFAULT_MIN_DISCOUNT = 50
 INSANE_DISCOUNT = 80
 NON_TECH_MAX_EUR = 50.0
+MIN_VALID_PRICE_EUR = 1.0
 ALL_PER_EUR = 98.0
 STATE_FILE = "seen_deals.json"
 
@@ -32,8 +33,14 @@ EXCLUDED_KEYWORDS = [
     "kondicioner", "inverter", "btu", "air conditioner", "κλιματιστικό",
     "fshese", "fshesë", "thithese", "thithëse", "vacuum", "σκούπα",
     "hekur", "iron", "σίδερο",
-    "ekspres", "kafe", "coffee", "καφετιέρα", "air fryer", "mikrovale", "mikrovalë", "microwave",
+    "ekspres", "espresso", "aparat kafeje", "kafe", "coffee", "καφετιέρα",
+    "air fryer", "mikrovale", "mikrovalë", "microwave",
     "tenxhere", "tigan", "tefal", "kuzhin", "cookware", "blender", "mikser", "toster",
+]
+
+OUT_OF_STOCK_KEYWORDS = [
+    "nuk ka stok", "pa stok", "out of stock", "sold out",
+    "μη διαθέσιμο", "εξαντλημένο",
 ]
 
 TARGETS = [
@@ -79,6 +86,8 @@ UI_NOISE_PATTERNS = re.compile(
 
 def is_excluded(text: str, url: str) -> bool:
     haystack = f"{text} {url}".lower()
+    if any(oos in haystack for oos in OUT_OF_STOCK_KEYWORDS):
+        return True
     return any(bad in haystack for bad in EXCLUDED_KEYWORDS)
 
 
@@ -112,19 +121,19 @@ def parse_number(raw: str) -> float | None:
 
 def strip_savings_and_installments(text: str) -> str:
     cleaned = re.sub(
-        r"(?:κέρδος|έκπτωση|όφελος|kurseni|zbritje|save)\s*:?\s*[\d.,]+\s*(?:ALL|Lekë|L|€|EUR)?",
+        r"(?:κέρδος|έκπτωση|όφελος|kurseni|zbritje|save)\s*:?\s*[\d.,]+\s*(?:ALL|Lekë|Lek|€|EUR)?",
         " ",
         text,
         flags=re.IGNORECASE,
     )
     cleaned = re.sub(
-        r"-\s*[\d.,]+\s*(?:ALL|Lekë|€|EUR)",
+        r"-\s*[\d.,]+\s*(?:ALL|Lekë|Lek|€|EUR)",
         " ",
         cleaned,
         flags=re.IGNORECASE,
     )
     cleaned = re.sub(
-        r"[\d.,]+\s*(?:ALL|Lekë|€|EUR)\s*/\s*(?:μήνα|μηνα|muaj|month)",
+        r"[\d.,]+\s*(?:ALL|Lekë|Lek|€|EUR)\s*/\s*(?:μήνα|μηνα|muaj|month)",
         " ",
         cleaned,
         flags=re.IGNORECASE,
@@ -134,8 +143,9 @@ def strip_savings_and_installments(text: str) -> str:
 
 def parse_prices_and_eur(text: str) -> tuple[str, float | None, list[float]]:
     sanitized = strip_savings_and_installments(text)
+    # Require explicit currency words/symbols (never standalone 'L', which collides with Liters like '1.2 L')
     matches = re.findall(
-        r"(\d[\d.,]*)\s*(ALL|Lekë|L|€|EUR)|(?:€|EUR)\s*(\d[\d.,]*)",
+        r"(\d[\d.,]*)\s*(ALL|Lekë|Lek|€|EUR)(?![a-zA-Z])|(?:€|EUR)\s*(\d[\d.,]*)",
         sanitized,
         re.IGNORECASE,
     )
@@ -144,32 +154,39 @@ def parse_prices_and_eur(text: str) -> tuple[str, float | None, list[float]]:
         raw_num = num1 or num2
         currency = (curr or "€").upper()
         val = parse_number(raw_num)
-        if val is None or val <= 0:
+        if val is None:
             continue
-        is_all = currency in {"ALL", "LEKË", "L"}
+        is_all = currency in {"ALL", "LEKË", "LEK"}
         eur_val = (val / ALL_PER_EUR) if is_all else val
-        label = f"{int(val):,} ALL" if is_all else f"€{val:,.2f}"
-        parsed.append((val, eur_val, label))
+
+        # Reject unrealistically tiny numbers (< €1 / < 100 ALL) caused by spec specs or parse glitches
+        if eur_val < MIN_VALID_PRICE_EUR:
+            continue
+
+        label = f"{int(round(val)):,} ALL" if is_all else f"€{val:,.2f}"
+        parsed.append((eur_val, label))
 
     if not parsed:
         return "", None, []
 
-    lowest = min(parsed, key=lambda x: x[1])
-    raw_values = [p[0] for p in parsed]
-    return lowest[2], lowest[1], raw_values
+    lowest = min(parsed, key=lambda x: x[0])
+    eur_values = [p[0] for p in parsed]
+    return lowest[1], lowest[0], eur_values
 
 
-def extract_discount(text: str, raw_prices: list[float]) -> int:
+def extract_discount(text: str, eur_prices: list[float]) -> int:
+    # 1. Explicit percentage badges (supports -59%, 49,23%, 60% off)
     pct_matches = re.findall(r"(?<!\d)(\d{2})(?:[.,]\d+)?\s*%", text)
     valid = [int(m) for m in pct_matches if 5 <= int(m) <= 95]
     if valid:
         return max(valid)
 
-    if len(raw_prices) >= 2:
-        high, low = max(raw_prices), min(raw_prices)
-        if high > low > 0:
+    # 2. Fallback: calculate from original vs sale price (capped at 85% to block unit/spec ratio glitches)
+    if len(eur_prices) >= 2:
+        high, low = max(eur_prices), min(eur_prices)
+        if high > low >= MIN_VALID_PRICE_EUR:
             calc = round(((high - low) / high) * 100)
-            if 5 <= calc <= 95:
+            if 5 <= calc <= 85:
                 return calc
     return 0
 
@@ -310,12 +327,12 @@ async def scrape_store(page, target: dict) -> list[dict]:
             and "%" not in l
             and "κέρδος" not in l.lower()
             and not UI_NOISE_PATTERNS.match(l.strip())
-            and not re.match(r"^[\d.,\s]+(ALL|Lekë|L|€|EUR)?$", l.strip(), re.IGNORECASE)
+            and not re.match(r"^[\d.,\s]+(ALL|Lekë|Lek|€|EUR)?$", l.strip(), re.IGNORECASE)
         ]
         title = lines[0][:75] if lines else full_url.split("/")[-1][:75]
 
-        price_label, price_eur, raw_prices = parse_prices_and_eur(text)
-        discount = extract_discount(text, raw_prices)
+        price_label, price_eur, eur_prices = parse_prices_and_eur(text)
+        discount = extract_discount(text, eur_prices)
         tech_flag = is_tech(f"{title} {text}", full_url)
 
         title_lower = f"{title} {full_url}".lower()
