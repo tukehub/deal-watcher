@@ -67,6 +67,11 @@ TARGETS = [
     {"store": "Tigo AL", "url": "https://tigoalbania.al/collections/all", "card_selector": ".product-item, .grid__item, .card-wrapper, [class*='product']", "min_discount": 40},
     {"store": "Celular.al", "url": "https://www.celular.al/", "card_selector": ".product, .product-item, .grid__item, [class*='product']", "min_discount": 40},
     {"store": "German Computers", "url": "https://www.germancomputers.al/", "card_selector": "li.product, .product-small, [class*='product']", "min_discount": 40},
+    {"store": "Shpresa AL", "url": "https://shpresa.al/product-tag/oferta-online/", "card_selector": "li.product, .product, [class*='product']", "min_discount": 40},
+    {"store": "American Computers", "url": "https://american-pc.com/", "card_selector": "li.product, .product-small, [class*='product']", "min_discount": 40},
+    {"store": "PC Store AL", "url": "https://shop.pcstore.al/", "card_selector": "li.product, .product, [class*='product']", "min_discount": 40},
+    {"store": "R&R Tech AL", "url": "https://crs.al/", "card_selector": "li.product, .product, [class*='product']", "min_discount": 40},
+    {"store": "GShop AL", "url": "https://gshopdr.al/", "card_selector": ".product-item, .grid__item, .card-wrapper, [class*='product']", "min_discount": 40},
 
     # --- KOSOVO (50% upwards) ---
     {"store": "Gjirafa50 KS", "url": "https://gjirafa50.com/te-gjitha-ne-zbritje-2026", "card_selector": ".product-item, [class*='product-box'], article", "min_discount": 50},
@@ -270,6 +275,34 @@ def is_within_resend_window(value, now: datetime) -> bool:
     return (now - first_seen) <= timedelta(hours=RESEND_WINDOW_HOURS)
 
 
+COLOR_WORDS_RE = re.compile(
+    r"\b(?:"
+    # English
+    r"black|white|silver|gold|rose|pink|blue|red|green|gray|grey|purple|violet|"
+    r"orange|yellow|beige|brown|navy|graphite|grafir|titanium|midnight|starlight|"
+    r"lavender|mint|coral|lilac|turquoise|cream|ivory|champagne|bronze|copper|"
+    r"burgundy|charcoal|teal|cyan|magenta|sand|olive|"
+    # Albanian
+    r"e\s+zez[eë]|i\s+zi|t[eë]\s+zeza|e\s+bardh[eë]|i\s+bardh[eë]|t[eë]\s+bardha|"
+    r"roze|vjollc[eë]|gri|blu|e\s+kuqe|i\s+kuq|jeshile|e\s+gjelb[eë]r|portokalli|"
+    r"e\s+verdh[eë]|argjend(?:t[eë])?|bezh[eë]|kafe|e\s+kaft[eë]|ari|"
+    # Finnish
+    r"musta|valkoinen|hopea|kulta|sininen|punainen|vihre[aä]|harmaa|"
+    r"vaaleanpunainen|violetti|liila|oranssi|keltainen|turkoosi|ruskea|"
+    r"grafiitti|tummanharmaa|vaaleansininen|tummansininen|"
+    # Greek
+    r"μαύρο|λευκό|άσπρο|ασημί|χρυσό|μπλε|κόκκινο|πράσινο|γκρι|ροζ|μωβ|πορτοκαλί|κίτρινο"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def normalize_product_title(title: str) -> str:
+    cleaned = COLOR_WORDS_RE.sub(" ", title.lower())
+    cleaned = re.sub(r"[^\w]+", " ", cleaned)
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
 async def post_telegram_text(client: httpx.AsyncClient, token: str, chat_id: str, text: str) -> None:
     url = f"https://api.telegram.org/bot{token}/sendMessage"
     resp = await client.post(
@@ -415,6 +448,7 @@ async def scrape_store(page, target: dict) -> list[dict]:
                     "title": title,
                     "discount": discount,
                     "price": price_label,
+                    "price_eur": price_eur,
                     "wishlist": wishlist_hit,
                     "is_tech": tech_flag,
                     "url": full_url,
@@ -445,6 +479,7 @@ def select_deals_to_notify(
 ) -> tuple[dict[str, list[dict]], int, int]:
     grouped = defaultdict(list)
     included_keys = set()
+    included_variants = set()
     new_count = 0
     recent_seen_count = 0
     now_iso = now.replace(microsecond=0).isoformat()
@@ -454,15 +489,23 @@ def select_deals_to_notify(
         if key in included_keys:
             continue
 
+        price_key = d.get("price_eur") if d.get("price_eur") is not None else d.get("price", "")
+        variant_key = (d["store"], normalize_product_title(d["title"]), price_key)
+        is_duplicate_variant = variant_key in included_variants
+
         if key not in seen:
             seen[key] = now_iso
             included_keys.add(key)
-            grouped[classify_bucket(d)].append(d)
-            new_count += 1
+            if not is_duplicate_variant:
+                included_variants.add(variant_key)
+                grouped[classify_bucket(d)].append(d)
+                new_count += 1
         elif is_within_resend_window(seen[key], now):
             included_keys.add(key)
-            grouped[classify_bucket(d)].append(d)
-            recent_seen_count += 1
+            if not is_duplicate_variant:
+                included_variants.add(variant_key)
+                grouped[classify_bucket(d)].append(d)
+                recent_seen_count += 1
 
     return grouped, new_count, recent_seen_count
 
