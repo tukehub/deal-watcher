@@ -4,6 +4,7 @@ import json
 import os
 import re
 from collections import defaultdict
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urljoin
 import httpx
 from playwright.async_api import async_playwright
@@ -15,6 +16,7 @@ EARBUD_MAX_EUR = 61.5  # ~6,000 ALL
 MIN_VALID_PRICE_EUR = 1.0
 ALL_PER_EUR = 98.0
 STATE_FILE = "seen_deals.json"
+RESEND_WINDOW_HOURS = 12
 
 WISHLIST = [
     # Android / Streaming TV Boxes
@@ -245,6 +247,29 @@ def save_seen(data: dict) -> None:
         json.dump(data, f, indent=2, ensure_ascii=False)
 
 
+def parse_first_seen(value) -> datetime | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return datetime.fromtimestamp(value, tz=timezone.utc)
+    if isinstance(value, str):
+        try:
+            dt = datetime.fromisoformat(value)
+        except ValueError:
+            return None
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt
+    return None
+
+
+def is_within_resend_window(value, now: datetime) -> bool:
+    first_seen = parse_first_seen(value)
+    if first_seen is None:
+        return False
+    return (now - first_seen) <= timedelta(hours=RESEND_WINDOW_HOURS)
+
+
 async def post_telegram_text(client: httpx.AsyncClient, token: str, chat_id: str, text: str) -> None:
     url = f"https://api.telegram.org/bot{token}/sendMessage"
     resp = await client.post(
@@ -413,6 +438,35 @@ async def launch_browser(p):
     return await p.chromium.launch(headless=True, args=launch_args)
 
 
+def select_deals_to_notify(
+    all_deals: list[dict],
+    seen: dict,
+    now: datetime,
+) -> tuple[dict[str, list[dict]], int, int]:
+    grouped = defaultdict(list)
+    included_keys = set()
+    new_count = 0
+    recent_seen_count = 0
+    now_iso = now.replace(microsecond=0).isoformat()
+
+    for d in all_deals:
+        key = f"{d['store']}|{d['url']}|{d['discount']}"
+        if key in included_keys:
+            continue
+
+        if key not in seen:
+            seen[key] = now_iso
+            included_keys.add(key)
+            grouped[classify_bucket(d)].append(d)
+            new_count += 1
+        elif is_within_resend_window(seen[key], now):
+            included_keys.add(key)
+            grouped[classify_bucket(d)].append(d)
+            recent_seen_count += 1
+
+    return grouped, new_count, recent_seen_count
+
+
 async def main() -> None:
     seen = load_seen()
     all_deals = []
@@ -439,23 +493,20 @@ async def main() -> None:
             all_deals.extend(await scrape_store(page, target))
         await browser.close()
 
-    grouped_new = defaultdict(list)
-    new_count = 0
+    now = datetime.now(timezone.utc)
+    grouped_deals, new_count, recent_seen_count = select_deals_to_notify(all_deals, seen, now)
+    total_count = new_count + recent_seen_count
 
-    for d in all_deals:
-        key = f"{d['store']}|{d['url']}|{d['discount']}"
-        if key not in seen:
-            seen[key] = True
-            bucket = classify_bucket(d)
-            grouped_new[bucket].append(d)
-            new_count += 1
-
-    if new_count:
-        await send_telegram(grouped_new)
-        save_seen(seen)
-        print(f"\nSent & saved {new_count} new deals.")
+    if total_count:
+        await send_telegram(grouped_deals)
+        if new_count:
+            save_seen(seen)
+        print(
+            f"\nSent {total_count} deals "
+            f"({new_count} new, {recent_seen_count} seen within {RESEND_WINDOW_HOURS}h)."
+        )
     else:
-        print("\nNo brand-new deals since last check.")
+        print(f"\nNo new deals or deals seen within the last {RESEND_WINDOW_HOURS}h.")
 
 
 if __name__ == "__main__":
