@@ -11,6 +11,7 @@ from playwright.async_api import async_playwright
 DEFAULT_MIN_DISCOUNT = 50
 INSANE_DISCOUNT = 80
 NON_TECH_MAX_EUR = 50.0
+EARBUD_MAX_EUR = 61.5  # ~6,000 ALL
 MIN_VALID_PRICE_EUR = 1.0
 ALL_PER_EUR = 98.0
 STATE_FILE = "seen_deals.json"
@@ -25,6 +26,7 @@ WISHLIST = [
 ]
 
 EXCLUDED_KEYWORDS = [
+    # White goods & kitchen appliances
     "lavatrice", "lavatriçe", "rrobalarëse", "rrobalarese", "washing machine", "πλυντήριο",
     "tharëse", "tharese", "dryer", "στεγνωτήριο",
     "frigorifer", "ngrirës", "ngrires", "fridge", "refrigerator", "ψυγείο",
@@ -38,9 +40,18 @@ EXCLUDED_KEYWORDS = [
     "tenxhere", "tigan", "tefal", "kuzhin", "cookware", "blender", "mikser", "toster",
 ]
 
+# Block over-ear / on-ear headphones & gaming headsets so only earbuds pass
+OVER_EAR_KEYWORDS = [
+    "over-ear", "over ear", "on-ear", "on ear", "headset", "gaming headset",
+    "sankakuulokkeet", "pelikuulokkeet", "around-ear", "studio headphones",
+    "wh-1000", "wh-ch", "tune 5", "tune 6", "tune 7", "live 4", "live 6", "live 7",
+    "quietcomfort", "momentum 4", "major iv", "major v", "crusher",
+    "arctis", "hyperx cloud", "kraken", "blackshark", "barracuda",
+]
+
 OUT_OF_STOCK_KEYWORDS = [
     "nuk ka stok", "pa stok", "out of stock", "sold out",
-    "μη διαθέσιμο", "εξαντλημένο",
+    "μη διαθέσιμο", "εξαντλημένο", "loppu verkkokaupasta", "ei saatavilla",
 ]
 
 TARGETS = [
@@ -61,12 +72,12 @@ TARGETS = [
     {"store": "Aztech KS", "url": "https://aztechonline.com/offers", "card_selector": "[class*='product'], .product-item, article", "min_discount": 50},
     {"store": "Albi Online", "url": "https://albionline.com/", "card_selector": "[class*='product'], .product-card, article, a[href*='/products/']", "min_discount": 50},
 
-    # --- FINLAND (Christmas Earbuds & Tech Deals) ---
-    {"store": "Verkkokauppa FI", "url": "https://www.verkkokauppa.com/fi/catalog/earbuds/nappikuulokkeet", "card_selector": "article, [data-product-id], [class*='product']", "min_discount": 35},
-    {"store": "Gigantti FI", "url": "https://www.gigantti.fi/kampanja/tv-ja-aani/kuulokkeet", "card_selector": "[class*='product'], article", "min_discount": 35},
-    {"store": "Power FI", "url": "https://www.power.fi/c/3232/tv-ja-aani/kuulokkeet/nappikuulokkeet/", "card_selector": "[class*='product'], article", "min_discount": 35},
-    {"store": "Prisma FI", "url": "https://www.prisma.fi/kategoriat/1088/nappikuulokkeet", "card_selector": "[class*='product'], article", "min_discount": 35},
-    {"store": "Hintaopas FI", "url": "https://hintaopas.fi/c/kuulokkeet?3336=49412", "card_selector": "[class*='product'], article", "min_discount": 35},
+    # --- FINLAND (Earbuds / Nappikuulokkeet only) ---
+    {"store": "Verkkokauppa FI", "url": "https://www.verkkokauppa.com/fi/catalog/earbuds/nappikuulokkeet", "card_selector": "article, [data-product-id], [class*='product']", "min_discount": 35, "earbuds_only": True},
+    {"store": "Gigantti FI", "url": "https://www.gigantti.fi/tv-aani-ja-alykoti/kuulokkeet-ja-kaiuttimet/kuulokkeet/nappikuulokkeet", "card_selector": "[class*='product'], article", "min_discount": 35, "earbuds_only": True},
+    {"store": "Power FI", "url": "https://www.power.fi/c/3232/tv-ja-aani/kuulokkeet/nappikuulokkeet/", "card_selector": "[class*='product'], article", "min_discount": 35, "earbuds_only": True},
+    {"store": "Prisma FI", "url": "https://www.prisma.fi/kategoriat/1088/nappikuulokkeet", "card_selector": "[class*='product'], article", "min_discount": 35, "earbuds_only": True},
+    {"store": "Hintaopas FI", "url": "https://hintaopas.fi/c/kuulokkeet?3336=49412", "card_selector": "[class*='product'], article", "min_discount": 35, "earbuds_only": True},
 
     # --- GREECE (60% upwards) ---
     {"store": "Plaisio GR", "url": "https://www.plaisio.gr/list/statusFlags--BlackFriday", "card_selector": "[class*='product'], .product-item, article", "min_discount": 60},
@@ -79,20 +90,20 @@ ELECTRONICS_KEYWORDS = [
     "phone", "celular", "iphone", "samsung", "galaxy", "xiaomi", "redmi", "κινητό",
     "tablet", "ipad", "watch", "tv", "televizor", "oled", "qled", "uhd", "τηλεόραση",
     "android box", "tv box", "mi box", "google tv", "chromecast", "shield", "fire tv", "apple tv", "streaming",
-    "audio", "speaker", "boks", "jbl", "sony", "headphone", "kufje", "airpods", "ακουστικά",
-    "earbud", "nappikuulokkeet", "tws", "galaxy buds",
+    "speaker", "boks", "earbud", "nappikuulokkeet", "in-ear", "tws", "airpods", "galaxy buds",
     "ps5", "playstation", "nintendo", "switch", "gaming", "mouse", "tastier", "keyboard",
     "router", "wi-fi", "wifi", "camera", "kamera", "lens", "lente",
     "charger", "karikues", "usb", "hdmi", "ups", "shelly", "smart", "box", "powerbank",
 ]
 
 EARBUD_KEYWORDS = [
-    "earbud", "nappikuulokkeet", "in-ear", "tws", "airpods",
-    "galaxy buds", "wf-c", "wave beam", "tune beam", "vibe beam", "freebuds", "redmi buds",
+    "earbud", "nappikuulokkeet", "in-ear", "in ear", "tws", "true wireless",
+    "airpods", "galaxy buds", "wf-c", "wf-1000", "wave beam", "tune beam",
+    "vibe beam", "wave flex", "tune flex", "freebuds", "redmi buds", "ear (a)", "ear (2)",
 ]
 
 UI_NOISE_PATTERNS = re.compile(
-    r"^(black\s*friday|go\s*for\s*more|σύγκρινέ\s*το|προσθήκη.*|παράδοση.*|διαθέσιμο|μη\s*διαθέσιμο|κωδ\.\s*πλαίσιο.*|δωροεπιταγή.*|shto\s*në\s*shportë|zgjidhni\s*opsione|me\s*te\s*shiturat)$",
+    r"^(black\s*friday|go\s*for\s*more|σύγκρινέ\s*το|προσθήκη.*|παράδοση.*|διαθέσιμο|μη\s*διαθέσιμο|κωδ\.\s*πλαίσιο.*|δωροεπιταγή.*|shto\s*në\s*shportë|zgjidhni\s*opsione|me\s*te\s*shiturat|lisää\s*ostoskoriin|vertailuun)$",
     re.IGNORECASE,
 )
 
@@ -100,6 +111,8 @@ UI_NOISE_PATTERNS = re.compile(
 def is_excluded(text: str, url: str) -> bool:
     haystack = f"{text} {url}".lower()
     if any(oos in haystack for oos in OUT_OF_STOCK_KEYWORDS):
+        return True
+    if any(oe in haystack for oe in OVER_EAR_KEYWORDS):
         return True
     return any(bad in haystack for bad in EXCLUDED_KEYWORDS)
 
@@ -133,20 +146,23 @@ def parse_number(raw: str) -> float | None:
 
 
 def strip_savings_and_installments(text: str) -> str:
+    # 1. Strip savings labels in GR, AL, EN, and FI ("Säästä 50 €", "Alennus 40 €", "Etusi 30 €")
     cleaned = re.sub(
-        r"(?:κέρδος|έκπτωση|όφελος|kurseni|zbritje|save)\s*:?\s*[\d.,]+\s*(?:ALL|Lekë|Lek|€|EUR)?",
+        r"(?:κέρδος|έκπτωση|όφελος|kurseni|zbritje|save|säästä|alennus|etusi|hyöty)\s*:?\s*[\d.,]+\s*(?:ALL|Lekë|Lek|€|EUR)?",
         " ",
         text,
         flags=re.IGNORECASE,
     )
+    # 2. Strip explicit negative discount amounts ("-40 €", "−40,00 €", "–40 €")
     cleaned = re.sub(
-        r"-\s*[\d.,]+\s*(?:ALL|Lekë|Lek|€|EUR)",
+        r"[-−–]\s*[\d.,]+\s*(?:ALL|Lekë|Lek|€|EUR)",
         " ",
         cleaned,
         flags=re.IGNORECASE,
     )
+    # 3. Strip monthly installments ("5,99 €/kk", "12 €/μήνα", "1500 ALL/muaj")
     cleaned = re.sub(
-        r"[\d.,]+\s*(?:ALL|Lekë|Lek|€|EUR)\s*/\s*(?:μήνα|μηνα|muaj|month)",
+        r"[\d.,]+\s*(?:ALL|Lekë|Lek|€|EUR)\s*/\s*(?:kk|kuukausi|μήνα|μηνα|muaj|month)",
         " ",
         cleaned,
         flags=re.IGNORECASE,
@@ -162,6 +178,7 @@ def parse_prices_and_eur(text: str) -> tuple[str, float | None, list[float]]:
         re.IGNORECASE,
     )
     parsed = []
+    seen_vals = set()
     for num1, curr, num2 in matches:
         raw_num = num1 or num2
         currency = (curr or "€").upper()
@@ -169,10 +186,11 @@ def parse_prices_and_eur(text: str) -> tuple[str, float | None, list[float]]:
         if val is None:
             continue
         is_all = currency in {"ALL", "LEKË", "LEK"}
-        eur_val = (val / ALL_PER_EUR) if is_all else val
+        eur_val = round((val / ALL_PER_EUR) if is_all else val, 2)
 
-        if eur_val < MIN_VALID_PRICE_EUR:
+        if eur_val < MIN_VALID_PRICE_EUR or eur_val in seen_vals:
             continue
+        seen_vals.add(eur_val)
 
         label = f"{int(round(val)):,} ALL" if is_all else f"€{val:,.2f}"
         parsed.append((eur_val, label))
@@ -186,16 +204,18 @@ def parse_prices_and_eur(text: str) -> tuple[str, float | None, list[float]]:
 
 
 def extract_discount(text: str, eur_prices: list[float]) -> int:
+    # 1. Explicit percentage badges (supports -59%, 49,23%, 60% off)
     pct_matches = re.findall(r"(?<!\d)(\d{2})(?:[.,]\d+)?\s*%", text)
     valid = [int(m) for m in pct_matches if 5 <= int(m) <= 95]
     if valid:
         return max(valid)
 
-    if len(eur_prices) >= 2:
+    # 2. Fallback: only compute from original vs sale price when EXACTLY 2 distinct prices exist
+    if len(eur_prices) == 2:
         high, low = max(eur_prices), min(eur_prices)
         if high > low >= MIN_VALID_PRICE_EUR:
             calc = round(((high - low) / high) * 100)
-            if 5 <= calc <= 85:
+            if 5 <= calc <= 75:
                 return calc
     return 0
 
@@ -204,7 +224,7 @@ def classify_bucket(deal: dict) -> str:
     if deal["discount"] >= INSANE_DISCOUNT:
         return "🚨 INSANE DEALS (-80%+)"
     if deal["wishlist"]:
-        return "🎯 WISHLIST & TV BOXES"
+        return "🎯 WISHLIST, EARBUDS & TV BOXES"
     if deal["is_tech"]:
         return "💻 ELECTRONICS & TECH"
     return "📦 OTHER GEAR (≤ €50)"
@@ -250,7 +270,7 @@ async def send_telegram(grouped_deals: dict[str, list[dict]]) -> None:
 
     bucket_order = [
         "🚨 INSANE DEALS (-80%+)",
-        "🎯 WISHLIST & TV BOXES",
+        "🎯 WISHLIST, EARBUDS & TV BOXES",
         "💻 ELECTRONICS & TECH",
         "📦 OTHER GEAR (≤ €50)",
     ]
@@ -291,6 +311,7 @@ async def scrape_store(page, target: dict) -> list[dict]:
     store = target["store"]
     base_url = target["url"]
     min_disc = target.get("min_discount", DEFAULT_MIN_DISCOUNT)
+    earbuds_only = target.get("earbuds_only", False)
     print(f"Scanning {store} ({base_url}) [min -{min_disc}%]...")
 
     try:
@@ -335,6 +356,7 @@ async def scrape_store(page, target: dict) -> list[dict]:
             if len(l.strip()) > 6
             and "%" not in l
             and "κέρδος" not in l.lower()
+            and "säästä" not in l.lower()
             and not UI_NOISE_PATTERNS.match(l.strip())
             and not re.match(r"^[\d.,\s]+(ALL|Lekë|Lek|€|EUR)?$", l.strip(), re.IGNORECASE)
         ]
@@ -348,8 +370,14 @@ async def scrape_store(page, target: dict) -> list[dict]:
         wishlist_hit = next((w for w in WISHLIST if w in title_lower), None)
 
         is_earbud = any(k in title_lower for k in EARBUD_KEYWORDS)
-        if is_earbud and price_eur is not None and price_eur <= 61.5 and discount >= 25:
-            wishlist_hit = "earbuds ≤6000 ALL"
+        if earbuds_only and not is_earbud:
+            continue
+
+        if is_earbud:
+            if price_eur is None or price_eur > EARBUD_MAX_EUR:
+                continue
+            if discount >= 25:
+                wishlist_hit = "earbuds ≤6000 ALL"
 
         if not tech_flag and not wishlist_hit:
             if price_eur is None or price_eur > NON_TECH_MAX_EUR:
@@ -396,7 +424,7 @@ async def main() -> None:
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
                 "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
             ),
-            locale="el-GR",
+            locale="fi-FI",
             viewport={"width": 1366, "height": 900},
         )
         await context.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
