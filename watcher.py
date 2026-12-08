@@ -61,6 +61,13 @@ TARGETS = [
     {"store": "Aztech KS", "url": "https://aztechonline.com/offers", "card_selector": "[class*='product'], .product-item, article", "min_discount": 50},
     {"store": "Albi Online", "url": "https://albionline.com/", "card_selector": "[class*='product'], .product-card, article, a[href*='/products/']", "min_discount": 50},
 
+        # --- FINLAND (Christmas Earbuds & Tech Deals) ---
+    {"store": "Verkkokauppa FI", "url": "https://www.verkkokauppa.com/fi/catalog/earbuds/nappikuulokkeet", "card_selector": "article, [data-product-id], [class*='product']", "min_discount": 35},
+    {"store": "Gigantti FI", "url": "https://www.gigantti.fi/kampanja/tv-ja-aani/kuulokkeet", "card_selector": "[class*='product'], article", "min_discount": 35},
+    {"store": "Power FI", "url": "https://www.power.fi/c/3232/tv-ja-aani/kuulokkeet/nappikuulokkeet/", "card_selector": "[class*='product'], article", "min_discount": 35},
+    {"store": "Prisma FI", "url": "https://www.prisma.fi/kategoriat/1088/nappikuulokkeet", "card_selector": "[class*='product'], article", "min_discount": 35},
+    {"store": "Hintaopas FI", "url": "https://hintaopas.fi/c/kuulokkeet?3336=49412", "card_selector": "[class*='product'], article", "min_discount": 35},
+
     # --- GREECE (60% upwards) ---
     {"store": "Plaisio GR", "url": "https://www.plaisio.gr/list/statusFlags--BlackFriday", "card_selector": "[class*='product'], .product-item, article", "min_discount": 60},
     {"store": "BestPrice GR", "url": "https://www.bestprice.gr/black-friday", "card_selector": "[class*='product'], .p-item, article", "min_discount": 60},
@@ -77,6 +84,15 @@ ELECTRONICS_KEYWORDS = [
     "router", "wi-fi", "wifi", "camera", "kamera", "lens", "lente",
     "charger", "karikues", "usb", "hdmi", "ups", "shelly", "smart", "box", "powerbank",
 ]
+EARBUD_KEYWORDS = [
+    "earbud", "nappikuulokkeet", "in-ear", "tws", "airpods",
+    "galaxy buds", "wf-c", "wave beam", "tune beam", "vibe beam", "freebuds", "redmi buds",
+]
+
+# Inside scrape_store(), after price_eur and discount are extracted:
+is_earbud = any(k in title_lower for k in EARBUD_KEYWORDS)
+if is_earbud and price_eur is not None and price_eur <= 61.5 and discount >= 25:
+    wishlist_hit = "earbuds ≤6000 ALL"
 
 UI_NOISE_PATTERNS = re.compile(
     r"^(black\s*friday|go\s*for\s*more|σύγκρινέ\s*το|προσθήκη.*|παράδοση.*|διαθέσιμο|μη\s*διαθέσιμο|κωδ\.\s*πλαίσιο.*|δωροεπιταγή.*|shto\s*në\s*shportë|zgjidhni\s*opsione|me\s*te\s*shiturat)$",
