@@ -61,7 +61,7 @@ TARGETS = [
     {"store": "Aztech KS", "url": "https://aztechonline.com/offers", "card_selector": "[class*='product'], .product-item, article", "min_discount": 50},
     {"store": "Albi Online", "url": "https://albionline.com/", "card_selector": "[class*='product'], .product-card, article, a[href*='/products/']", "min_discount": 50},
 
-        # --- FINLAND (Christmas Earbuds & Tech Deals) ---
+    # --- FINLAND (Christmas Earbuds & Tech Deals) ---
     {"store": "Verkkokauppa FI", "url": "https://www.verkkokauppa.com/fi/catalog/earbuds/nappikuulokkeet", "card_selector": "article, [data-product-id], [class*='product']", "min_discount": 35},
     {"store": "Gigantti FI", "url": "https://www.gigantti.fi/kampanja/tv-ja-aani/kuulokkeet", "card_selector": "[class*='product'], article", "min_discount": 35},
     {"store": "Power FI", "url": "https://www.power.fi/c/3232/tv-ja-aani/kuulokkeet/nappikuulokkeet/", "card_selector": "[class*='product'], article", "min_discount": 35},
@@ -80,19 +80,16 @@ ELECTRONICS_KEYWORDS = [
     "tablet", "ipad", "watch", "tv", "televizor", "oled", "qled", "uhd", "τηλεόραση",
     "android box", "tv box", "mi box", "google tv", "chromecast", "shield", "fire tv", "apple tv", "streaming",
     "audio", "speaker", "boks", "jbl", "sony", "headphone", "kufje", "airpods", "ακουστικά",
+    "earbud", "nappikuulokkeet", "tws", "galaxy buds",
     "ps5", "playstation", "nintendo", "switch", "gaming", "mouse", "tastier", "keyboard",
     "router", "wi-fi", "wifi", "camera", "kamera", "lens", "lente",
     "charger", "karikues", "usb", "hdmi", "ups", "shelly", "smart", "box", "powerbank",
 ]
+
 EARBUD_KEYWORDS = [
     "earbud", "nappikuulokkeet", "in-ear", "tws", "airpods",
     "galaxy buds", "wf-c", "wave beam", "tune beam", "vibe beam", "freebuds", "redmi buds",
 ]
-
-# Inside scrape_store(), after price_eur and discount are extracted:
-is_earbud = any(k in title_lower for k in EARBUD_KEYWORDS)
-if is_earbud and price_eur is not None and price_eur <= 61.5 and discount >= 25:
-    wishlist_hit = "earbuds ≤6000 ALL"
 
 UI_NOISE_PATTERNS = re.compile(
     r"^(black\s*friday|go\s*for\s*more|σύγκρινέ\s*το|προσθήκη.*|παράδοση.*|διαθέσιμο|μη\s*διαθέσιμο|κωδ\.\s*πλαίσιο.*|δωροεπιταγή.*|shto\s*në\s*shportë|zgjidhni\s*opsione|me\s*te\s*shiturat)$",
@@ -159,7 +156,6 @@ def strip_savings_and_installments(text: str) -> str:
 
 def parse_prices_and_eur(text: str) -> tuple[str, float | None, list[float]]:
     sanitized = strip_savings_and_installments(text)
-    # Require explicit currency words/symbols (never standalone 'L', which collides with Liters like '1.2 L')
     matches = re.findall(
         r"(\d[\d.,]*)\s*(ALL|Lekë|Lek|€|EUR)(?![a-zA-Z])|(?:€|EUR)\s*(\d[\d.,]*)",
         sanitized,
@@ -175,7 +171,6 @@ def parse_prices_and_eur(text: str) -> tuple[str, float | None, list[float]]:
         is_all = currency in {"ALL", "LEKË", "LEK"}
         eur_val = (val / ALL_PER_EUR) if is_all else val
 
-        # Reject unrealistically tiny numbers (< €1 / < 100 ALL) caused by spec specs or parse glitches
         if eur_val < MIN_VALID_PRICE_EUR:
             continue
 
@@ -191,13 +186,11 @@ def parse_prices_and_eur(text: str) -> tuple[str, float | None, list[float]]:
 
 
 def extract_discount(text: str, eur_prices: list[float]) -> int:
-    # 1. Explicit percentage badges (supports -59%, 49,23%, 60% off)
     pct_matches = re.findall(r"(?<!\d)(\d{2})(?:[.,]\d+)?\s*%", text)
     valid = [int(m) for m in pct_matches if 5 <= int(m) <= 95]
     if valid:
         return max(valid)
 
-    # 2. Fallback: calculate from original vs sale price (capped at 85% to block unit/spec ratio glitches)
     if len(eur_prices) >= 2:
         high, low = max(eur_prices), min(eur_prices)
         if high > low >= MIN_VALID_PRICE_EUR:
@@ -353,6 +346,10 @@ async def scrape_store(page, target: dict) -> list[dict]:
 
         title_lower = f"{title} {full_url}".lower()
         wishlist_hit = next((w for w in WISHLIST if w in title_lower), None)
+
+        is_earbud = any(k in title_lower for k in EARBUD_KEYWORDS)
+        if is_earbud and price_eur is not None and price_eur <= 61.5 and discount >= 25:
+            wishlist_hit = "earbuds ≤6000 ALL"
 
         if not tech_flag and not wishlist_hit:
             if price_eur is None or price_eur > NON_TECH_MAX_EUR:
